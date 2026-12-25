@@ -1,0 +1,14 @@
+SANTA GAME: CREDITS
+
+Animal models, licensed under Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/), changed for this game
+(posed, slimmed, and given new coats, manes, whiskers, light and movement):
+  "Black-Maned Male Lion - Rigged & Animated" by Animal Animator (animalanimator.com)
+  https://sketchfab.com/3d-models/2c724cd1629641389f58eaffce7e8a37
+  "Siberian Tiger - Rigged, Animated, Fur (Amur)" by Animal Animator (animalanimator.com)
+  https://sketchfab.com/3d-models/860f119b7a9f485096136789eedee908
+
+Many of the furnishings, plants and surfaces: Poly Haven (https://polyhaven.com), Creative Commons Zero.
+Paintings on the walls: Cleveland Museum of Art Open Access, Creative Commons Zero.
+The jazz club's single notes: MuseScore_General sound font, MIT licence (its notices are in game/jazz/NOTICE.txt).
+
+Made with three.js, Rapier, postprocessing, N8AO and Electron, each under its own open licence.
