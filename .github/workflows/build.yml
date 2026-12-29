@@ -1,0 +1,73 @@
+# Makes the Windows and Mac downloads from the game's files on this branch and puts them on the releases page.
+# It runs only when the owner sends new files to this branch. Nothing from anyone else starts it.
+name: downloads
+on:
+  push:
+    branches: [game]
+permissions:
+  contents: write
+concurrency: { group: downloads, cancel-in-progress: true }
+env:
+  ELECTRON: '45.8.2'
+  PACKAGER: '20.3.1'
+  TAG: playable
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release view "$TAG" -R "$GITHUB_REPOSITORY" || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target main --title "Santa Game" --notes "The newest playable copy. Pick the file for your computer below. How to open it is on the front page."
+      - run: gh release delete-asset "$TAG" mac-arm64.png -y -R "$GITHUB_REPOSITORY" || true
+  windows:
+    needs: page
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: npx --yes "@electron/packager@$PACKAGER" . "Santa Game" --platform=win32 --arch=x64 --electron-version="$ELECTRON" --icon=icon.ico --no-prune --ignore='^/\.github' --out="$RUNNER_TEMP/out"
+      - name: open it once
+        run: |
+          cd "$RUNNER_TEMP/out" && mv "Santa Game-win32-x64" "Santa Game" && cd "Santa Game" && ls
+          SANTA_CHECK="$(cygpath -w "$RUNNER_TEMP/win.png")" SANTA_CHECK_AFTER=60 timeout 200 "./Santa Game.exe" --mute-audio | tee "$RUNNER_TEMP/log.txt"
+          grep -q '^opened; 0 page errors' "$RUNNER_TEMP/log.txt"
+      - run: |
+          cd "$RUNNER_TEMP/out"
+          7z a -tzip -mx=5 Santa-Game-Windows.zip "Santa Game" > /dev/null && ls -l *.zip   # (7z would say so, and stop, if a file were still held)
+          gh release upload "$TAG" Santa-Game-Windows.zip --clobber -R "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-picture, path: '${{ runner.temp }}/win.png' }
+  mac:
+    needs: page
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runs: macos-15, file: Santa-Game-Mac-Apple-chip.zip }
+          - { arch: x64, runs: macos-15-intel, file: Santa-Game-Mac-Intel.zip, soft: '--use-angle=swiftshader --enable-unsafe-swiftshader' }   # (that computer has no graphics card)
+    runs-on: ${{ matrix.runs }}
+    env: { ARCH: '${{ matrix.arch }}', FILE: '${{ matrix.file }}', SOFT: '${{ matrix.soft }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: the icon
+        run: |
+          mkdir "$RUNNER_TEMP/i.iconset"
+          for s in 16 32 128 256; do sips -z $s $s icon.png --out "$RUNNER_TEMP/i.iconset/icon_${s}x${s}.png" > /dev/null; done
+          iconutil -c icns "$RUNNER_TEMP/i.iconset" -o "$RUNNER_TEMP/icon.icns"
+      - run: npx --yes "@electron/packager@$PACKAGER" . "Santa Game" --platform=darwin --arch="$ARCH" --electron-version="$ELECTRON" --icon="$RUNNER_TEMP/icon.icns" --app-bundle-id=com.santagame.playable --no-prune --ignore='^/\.github' --out="$RUNNER_TEMP/out"
+      - name: sign it for itself, and open it once
+        run: |
+          rm -rf game .git
+          cd "$RUNNER_TEMP/out/Santa Game-darwin-$ARCH"
+          codesign --force --deep --sign - "Santa Game.app" && codesign --verify --deep --strict "Santa Game.app"
+          (SANTA_CHECK="$RUNNER_TEMP/mac-$ARCH.png" SANTA_CHECK_AFTER=60 "Santa Game.app/Contents/MacOS/Santa Game" --mute-audio $SOFT > "$RUNNER_TEMP/log.txt" 2>&1) & P=$!
+          for i in $(seq 40); do sleep 5; kill -0 $P 2>/dev/null || break; done; kill $P 2>/dev/null || true
+          tail -12 "$RUNNER_TEMP/log.txt"; grep -qE '^opened; (0 page errors|.*no webgl2)' "$RUNNER_TEMP/log.txt"
+      - uses: actions/upload-artifact@v4
+        with: { name: 'mac-${{ matrix.arch }}-picture', path: '${{ runner.temp }}/mac-${{ matrix.arch }}.png' }
+      - run: |
+          cd "$RUNNER_TEMP/out/Santa Game-darwin-$ARCH"
+          ditto -c -k --keepParent "Santa Game.app" "$RUNNER_TEMP/$FILE" && ls -l "$RUNNER_TEMP/$FILE"
+          gh release upload "$TAG" "$RUNNER_TEMP/$FILE" --clobber -R "$GITHUB_REPOSITORY"
