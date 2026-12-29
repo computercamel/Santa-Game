@@ -1,0 +1,28 @@
+# Opens the Apple chip Mac download, as friends get it, once on an Apple chip machine. It changes nothing.
+# It runs only when the owner sends this branch. The game itself is taken from the branch named game.
+name: mactest
+on:
+  push:
+    branches: [mactest]
+permissions:
+  contents: read
+env:
+  ELECTRON: '45.8.2'
+  PACKAGER: '20.3.1'
+  TAG: playable
+  FILE: Santa-Game-Mac-Apple-chip.zip
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  open:
+    strategy:
+      fail-fast: false
+      matrix: { runs: [macos-15, macos-latest] }
+    runs-on: ${{ matrix.runs }}
+    steps:
+      - name: the file friends get, opened once
+        run: |
+          cd "$RUNNER_TEMP" && gh release download "$TAG" -p "$FILE" -R "$GITHUB_REPOSITORY" && ditto -x -k "$FILE" out && rm "$FILE"
+          codesign --verify --deep --strict "out/Santa Game.app"
+          (SANTA_CHECK="$RUNNER_TEMP/mac.png" SANTA_CHECK_AFTER=60 "out/Santa Game.app/Contents/MacOS/Santa Game" --mute-audio > log.txt 2>&1) & P=$!
+          for i in $(seq 40); do sleep 5; kill -0 $P 2>/dev/null || break; done; kill $P 2>/dev/null || true
+          tail -12 "$RUNNER_TEMP/log.txt"; grep -qE '^opened; (0 page errors|.*no webgl2)' "$RUNNER_TEMP/log.txt"
