@@ -1,0 +1,50 @@
+# Makes the Apple chip Mac download on an Intel Mac, for when GitHub has no Apple chip machine free, then opens that very file on one when it can.
+# It runs only when the owner sends this branch. The game itself is taken from the branch named game.
+name: mac
+on:
+  push:
+    branches: [mac]
+permissions:
+  contents: write
+env:
+  ELECTRON: '45.8.2'
+  PACKAGER: '20.3.1'
+  TAG: playable
+  FILE: Santa-Game-Mac-Apple-chip.zip
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  make:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: game, persist-credentials: false }
+      - name: the icon
+        run: |
+          mkdir "$RUNNER_TEMP/i.iconset"
+          for s in 16 32 128 256; do sips -z $s $s icon.png --out "$RUNNER_TEMP/i.iconset/icon_${s}x${s}.png" > /dev/null; done
+          iconutil -c icns "$RUNNER_TEMP/i.iconset" -o "$RUNNER_TEMP/icon.icns"
+      - run: npx --yes "@electron/packager@$PACKAGER" . "Santa Game" --platform=darwin --arch=arm64 --electron-version="$ELECTRON" --icon="$RUNNER_TEMP/icon.icns" --app-bundle-id=com.santagame.playable --no-prune --ignore='^/\.github' --out="$RUNNER_TEMP/out"
+      - name: sign it for itself
+        run: |
+          rm -rf game .git
+          cd "$RUNNER_TEMP/out/Santa Game-darwin-arm64"
+          lipo -archs "Santa Game.app/Contents/MacOS/Santa Game" | grep -qx arm64
+          codesign --force --deep --sign - "Santa Game.app" && codesign --verify --deep --strict "Santa Game.app"
+      - run: |
+          cd "$RUNNER_TEMP/out/Santa Game-darwin-arm64"
+          ditto -c -k --keepParent "Santa Game.app" "$RUNNER_TEMP/$FILE" && ls -l "$RUNNER_TEMP/$FILE"
+          gh release upload "$TAG" "$RUNNER_TEMP/$FILE" --clobber -R "$GITHUB_REPOSITORY"
+  open:
+    needs: make
+    strategy:
+      fail-fast: false
+      matrix: { runs: [macos-15, macos-latest] }
+    runs-on: ${{ matrix.runs }}
+    steps:
+      - name: the file friends get, opened once
+        run: |
+          cd "$RUNNER_TEMP" && gh release download "$TAG" -p "$FILE" -R "$GITHUB_REPOSITORY" && ditto -x -k "$FILE" out && rm "$FILE"
+          codesign --verify --deep --strict "out/Santa Game.app"
+          (SANTA_CHECK="$RUNNER_TEMP/mac.png" SANTA_CHECK_AFTER=60 "out/Santa Game.app/Contents/MacOS/Santa Game" --mute-audio > log.txt 2>&1) & P=$!
+          for i in $(seq 40); do sleep 5; kill -0 $P 2>/dev/null || break; done; kill $P 2>/dev/null || true
+          tail -12 "$RUNNER_TEMP/log.txt"; grep -qE '^opened; (0 page errors|.*no webgl2)' "$RUNNER_TEMP/log.txt"
