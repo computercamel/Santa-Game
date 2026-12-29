@@ -1,0 +1,7 @@
+{
+  "name": "santa-game-friends",
+  "productName": "Santa Game",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.cjs"
+}
